@@ -54,7 +54,13 @@ pipeline {
                 sh './tests/test.sh'
             }
         }
-
+        stage('Verify Trivy') {
+            steps {
+                sh 'whoami'
+                sh 'which trivy'
+                sh 'trivy --version'
+            }
+        }
         stage('Deploy') {
             steps {
                 script {
