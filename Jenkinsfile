@@ -71,7 +71,7 @@ pipeline {
                     trivy image \
                         --severity HIGH,CRITICAL \
                         --exit-code 1 \
-                        "nginx:latest"
+                        "$IMAGE_NAME:$BUILD_NUMBER"
                 '''
             }
         }
