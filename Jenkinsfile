@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -54,41 +55,48 @@ pipeline {
                 sh './tests/test.sh'
             }
         }
-        stage('Verify Trivy') {
+
+        stage('Build Docker Image') {
             steps {
-                sh 'whoami'
-                sh 'which trivy'
-                sh 'trivy --version'
+                sh '''
+                    docker build -t "$IMAGE_NAME:$BUILD_NUMBER" .
+                    docker tag "$IMAGE_NAME:$BUILD_NUMBER" "$IMAGE_NAME:latest"
+                '''
             }
         }
-        stage('Deploy') {
+
+        stage('Trivy Image Scan') {
             steps {
-                script {
-                    def imageTag = "${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
+                sh '''
+                    trivy image \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        "$IMAGE_NAME:$BUILD_NUMBER"
+                '''
+            }
+        }
 
-                    sh "docker build -t ${imageTag} ."
-                    sh "docker tag ${imageTag} ${env.IMAGE_NAME}:latest"
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
 
-                    withCredentials([
-                        usernamePassword(
-                            credentialsId: 'dockerhub-creds',
-                            usernameVariable: 'DOCKERHUB_USER',
-                            passwordVariable: 'DOCKERHUB_TOKEN'
-                        )
-                    ]) {
-                        sh '''
-                            set +x
-                            trap 'docker logout >/dev/null 2>&1 || true' EXIT
+                        printf '%s' "$DOCKERHUB_TOKEN" |
+                            docker login \
+                            --username "$DOCKERHUB_USER" \
+                            --password-stdin
 
-                            printf '%s' "$DOCKERHUB_TOKEN" |
-                                docker login \
-                                --username "$DOCKERHUB_USER" \
-                                --password-stdin
-
-                            docker push "$IMAGE_NAME:$BUILD_NUMBER"
-                            docker push "$IMAGE_NAME:latest"
-                        '''
-                    }
+                        docker push "$IMAGE_NAME:$BUILD_NUMBER"
+                        docker push "$IMAGE_NAME:latest"
+                    '''
                 }
             }
         }
