@@ -22,3 +22,5 @@ Open:
 http://localhost:8081
 Testing Jenkins automatic triggering
 GitHub Webhook integration test - successful
+
+Trivy security scanning integration is being prepared in Jenkins.
