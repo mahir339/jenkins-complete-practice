@@ -5,17 +5,21 @@ pipeline {
         skipDefaultCheckout(true)
     }
 
+    environment {
+        IMAGE_NAME = 'mahir339/student-task-manager'
+    }
+
     parameters {
         choice(
             name: 'DEPLOY_ENV',
             choices: ['Development', 'Staging', 'Production'],
-            description: 'Select the deployment environment'
+            description: 'Select deployment environment'
         )
 
         string(
             name: 'BUILD_MESSAGE',
             defaultValue: 'Student Task Manager CI Build',
-            description: 'Enter a message for this build'
+            description: 'Build description'
         )
     }
 
@@ -23,7 +27,6 @@ pipeline {
         stage('Checkout') {
             steps {
                 checkout scm
-                sh 'echo "Source code checked out successfully"'
                 sh 'git rev-parse --short HEAD'
             }
         }
@@ -31,12 +34,13 @@ pipeline {
         stage('Build') {
             steps {
                 echo "Environment: ${params.DEPLOY_ENV}"
-                echo "Build message: ${params.BUILD_MESSAGE}"
+                echo "Message: ${params.BUILD_MESSAGE}"
 
                 sh '''
                     test -f index.html
                     test -f style.css
                     test -f script.js
+
                     rm -f student-task-manager.zip
 
                     zip -r student-task-manager.zip \
@@ -53,11 +57,33 @@ pipeline {
 
         stage('Deploy') {
             steps {
-                sh '''
-                    docker build \
-                        -t student-task-manager:${BUILD_NUMBER} .
-                '''
-                echo 'Docker image built successfully.'
+                script {
+                    def imageTag = "${env.IMAGE_NAME}:${env.BUILD_NUMBER}"
+
+                    sh "docker build -t ${imageTag} ."
+                    sh "docker tag ${imageTag} ${env.IMAGE_NAME}:latest"
+
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'dockerhub-creds',
+                            usernameVariable: 'DOCKERHUB_USER',
+                            passwordVariable: 'DOCKERHUB_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                            printf '%s' "$DOCKERHUB_TOKEN" |
+                                docker login \
+                                --username "$DOCKERHUB_USER" \
+                                --password-stdin
+
+                            docker push "$IMAGE_NAME:$BUILD_NUMBER"
+                            docker push "$IMAGE_NAME:latest"
+                        '''
+                    }
+                }
             }
         }
     }
@@ -67,7 +93,7 @@ pipeline {
             archiveArtifacts(
                 artifacts: 'student-task-manager.zip',
                 fingerprint: true,
-                allowEmptyArchive: true
+                allowEmptyArchive: false
             )
         }
     }
